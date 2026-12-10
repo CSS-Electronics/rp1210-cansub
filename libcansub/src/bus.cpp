@@ -339,73 +339,40 @@ status_t bus::open(const std::string &host, int channel, const config_t &config)
 
     std::string body;
 
-    /* Version first: it doubles as the connection test, and the SDK requires it. */
-    if (!ok(self.api_call("GET", "/api/version", "", body)))
+    /* The SDK's setup() checks the API version, waits until the channel is stopped (another
+     * client, or a previous session still winding down) and sets the PHY. */
+    cansub_socket_glue_phy phy = {};
+    phy.bitrate = config.bitrate;
+    phy.sample_point = config.sample_point;
+    phy.data_bitrate = data_bitrate;
+    phy.data_sample_point = data_sample_point;
+    phy.listen_only = config.listen_only ? 1 : 0;
+    phy.auto_reset = config.auto_reset ? 1 : 0;
+    phy.error_frames = config.error_frames ? 1 : 0;
+    phy.tx_ack_frames = config.receive_own_messages ? 1 : 0;
+
+    result = self.link->setup(phy, self.api, detail);
+
+    if (!ok(result))
     {
+        if (result == status_t::api_version_unsupported)
+        {
+            self.set_error(detail + " (need " + std::string(sdk::required_api) + ", i.e. firmware "
+                           + sdk::required_firmware + " or later)");
+        }
+        else
+        {
+            self.set_error(detail);
+        }
         close();
 
-        return status_t::http_error;
-    }
-
-    if (!json::parse_string(body, self.api) || !sdk::api_supported(self.api))
-    {
-        /* Name the firmware, not just the API version: an API number is not something anyone can
-         * act on, and the firmware release is what they would actually change. */
-        self.set_error("device API version " + self.api + " not supported (need "
-                       + sdk::required_api + ", i.e. firmware " + sdk::required_firmware
-                       + " or later)");
-        close();
-
-        return status_t::api_version_unsupported;
+        return result;
     }
 
     if (ok(self.api_call("GET", "/api/info", "", body)))
     {
         json::find_string(body, "id", self.device_id);
         json::find_string(body, "fw_ver", self.firmware);
-    }
-
-    /* The channel must be idle, or the WebSocket upgrade fails later and less clearly.
-     *
-     * "state" is the CAN controller state, so anything other than "stopped" means the controller is
-     * running for someone. A previous session that closed abruptly takes a moment to wind down, so
-     * poll briefly rather than failing on the first look; python-can-cansub gives up immediately and
-     * that is a common source of confusing back-to-back failures. */
-    std::string state;
-    bool stopped = false;
-
-    for (int attempt = 0; attempt < 20 && !stopped; attempt++)
-    {
-        if (attempt > 0)
-        {
-            std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        }
-
-        if (!ok(self.api_call("GET", channel_path(channel), "", body)))
-        {
-            close();
-
-            return status_t::http_error;
-        }
-
-        if (!json::find_string(body, "state", state))
-        {
-            self.set_error("no channel state in response");
-            close();
-
-            return status_t::protocol_error;
-        }
-
-        stopped = (state == "stopped");
-    }
-
-    if (!stopped)
-    {
-        self.set_error("channel " + std::to_string(channel) + " is " + state
-                       + ", not stopped: another client is using it");
-        close();
-
-        return status_t::channel_busy;
     }
 
     /* The device timestamps frames, so its clock has to be right. */
@@ -424,34 +391,6 @@ status_t bus::open(const std::string &host, int channel, const config_t &config)
     }
 
     if (!ok(self.clear_collection("/transmit")))
-    {
-        close();
-
-        return status_t::http_error;
-    }
-
-    json::builder phy;
-
-    phy.object_begin()
-        .field("listen_only", config.listen_only)
-        .field("auto_reset", config.auto_reset)
-        .field("error_frames", config.error_frames)
-        .field("tx_ack_frames", config.receive_own_messages)
-        .key("timing").object_begin()
-            .field("brp", (int64_t)self.nominal.brp)
-            .field("seg1", (int64_t)self.nominal.seg1)
-            .field("seg2", (int64_t)self.nominal.seg2)
-            .field("sjw", (int64_t)self.nominal.sjw)
-        .object_end()
-        .key("timing_data").object_begin()
-            .field("brp", (int64_t)self.data.brp)
-            .field("seg1", (int64_t)self.data.seg1)
-            .field("seg2", (int64_t)self.data.seg2)
-            .field("sjw", (int64_t)self.data.sjw)
-        .object_end()
-        .object_end();
-
-    if (!ok(self.api_call("PUT", channel_path(channel, "/phy"), phy.str(), body)))
     {
         close();
 

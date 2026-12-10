@@ -89,7 +89,7 @@ copy /y "%ROOT%ini\CANSUB32.ini"                  "%LV%\library\" >nul || exit /
 
 rem The DLL contains the SDK's third-party code (mbedTLS, picohttpparser, parts of Zephyr), whose
 rem licences require their notices to travel with it.
-copy /y "%SDK%\THIRD_PARTY_NOTICES.md"            "%DIST%\THIRD_PARTY_NOTICES.txt" >nul || exit /b 1
+copy /y /b "%SDK%\THIRD_PARTY_NOTICES.md" + "%SDK%\glue\THIRD_PARTY_NOTICES.md" "%DIST%\THIRD_PARTY_NOTICES.txt" >nul || exit /b 1
 
 rem RP121032.ini is deliberately absent: it is shared with other vendors' drivers on the target machine,
 rem so install.bat edits it in place rather than shipping a copy that would overwrite it.

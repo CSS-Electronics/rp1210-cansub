@@ -468,6 +468,10 @@ int main(int argc, char **argv)
         return 2;
     }
 
+    /* The test resolves the device name itself, so it starts Winsock itself. */
+    WSADATA wsa;
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+
     host = argv[1];
 
     printf("device: %s\n\n", host);

@@ -31,7 +31,8 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<0:>")
 add_compile_options($<$<CXX_COMPILER_ID:MSVC>:/W3> $<$<CXX_COMPILER_ID:MSVC>:/EHsc>)
 
 # ---------------------------------------------------------------------------------------------------
-# The official C/C++ SDK for CANsub: TLS, HTTP, WebSocket and the frame codec.
+# The official C/C++ SDK for CANsub: TLS, HTTP, WebSocket and the frame codec, plus its socket glue
+# (sockets, I/O thread, channel setup helpers and mDNS discovery).
 # ---------------------------------------------------------------------------------------------------
 
 set(CANSUB_SDK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/c-cpp-sdk-cansub")
@@ -43,11 +44,12 @@ if(NOT EXISTS "${CANSUB_SDK_DIR}/include/cansub/cansub_ffi.h")
         "  git submodule update --init")
 endif()
 
-# EXCLUDE_FROM_ALL: only the static library is built, and only because libcansub links it.
+# EXCLUDE_FROM_ALL: only the static libraries are built, and only because libcansub links them.
+set(CANSUB_BUILD_SOCKET_GLUE ON CACHE BOOL "" FORCE)
 add_subdirectory("${CANSUB_SDK_DIR}" sdk EXCLUDE_FROM_ALL)
 
 # ---------------------------------------------------------------------------------------------------
-# libcansub: the connection layer on top of the SDK (sockets, I/O thread, channel setup, discovery),
+# libcansub: the connection layer on top of the SDK (channel setup, filters, frame queue, discovery),
 # behind a plain C++ API. Nothing outside libcansub/src/sdk/ includes an SDK header.
 # ---------------------------------------------------------------------------------------------------
 
@@ -55,11 +57,9 @@ add_library(libcansub STATIC
     libcansub/src/status.cpp
     libcansub/src/bit_timing.cpp
     libcansub/src/bus.cpp
-    libcansub/src/sdk/socket.cpp
     libcansub/src/sdk/session.cpp
+    libcansub/src/sdk/discover.cpp
     libcansub/src/transport/json.cpp
-    libcansub/src/transport/mdns.cpp
-    libcansub/src/transport/discover.cpp
 )
 
 target_include_directories(libcansub
@@ -67,17 +67,12 @@ target_include_directories(libcansub
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/libcansub/src"
 )
 
-# bcrypt: the SDK's static library calls BCryptGenRandom (mbedTLS entropy) but does not declare the
-# dependency, so a consumer has to name it.
-target_link_libraries(libcansub
-    PRIVATE cansub::cansub
-    PUBLIC  ws2_32 iphlpapi bcrypt
-)
+target_link_libraries(libcansub PRIVATE cansub::cansub_socket_glue)
 
-# The unit tests reach into libcansub's internals (the SDK glue and the mDNS parser).
+# The unit tests reach into libcansub's internals (the SDK conversions).
 add_library(libcansub_internal INTERFACE)
 target_include_directories(libcansub_internal INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/libcansub/src")
-target_link_libraries(libcansub_internal INTERFACE libcansub cansub::cansub)
+target_link_libraries(libcansub_internal INTERFACE libcansub cansub::cansub_socket_glue)
 
 # ---------------------------------------------------------------------------------------------------
 # The RP1210 driver
@@ -146,10 +141,6 @@ add_executable(test_glue tests/unit/test_glue.cpp)
 target_link_libraries(test_glue PRIVATE libcansub_internal)
 add_test(NAME test_glue COMMAND test_glue)
 
-add_executable(test_mdns tests/unit/test_mdns.cpp)
-target_link_libraries(test_mdns PRIVATE libcansub_internal)
-add_test(NAME test_mdns COMMAND test_mdns)
-
 # The J1939 identifier and transport layer is free of libcansub and of the device by design.
 add_executable(test_j1939 tests/unit/test_j1939.cpp src/j1939.cpp)
 target_include_directories(test_j1939 PRIVATE src)
@@ -162,4 +153,4 @@ add_test(NAME test_connect_params COMMAND test_connect_params)
 
 # Needs a CANsub with CH1 and CH2 wired together: test_bus [host]. Not registered with CTest.
 add_executable(test_bus tests/hardware/test_bus.cpp)
-target_link_libraries(test_bus PRIVATE libcansub)
+target_link_libraries(test_bus PRIVATE libcansub ws2_32)

@@ -50,6 +50,10 @@ void test_api_version()
     check(!sdk::api_supported("04.00"), "API 04.00 refused");
     check(!sdk::api_supported(""), "empty version refused");
     check(!sdk::api_supported("05.0"), "malformed version refused");
+    check(cansub_socket_glue_core_version() == cansub_version(), "SDK glue built with this core");
+    check(sdk::api_version_text(0x00050000u) == "05.00", "API version as text");
+    check(sdk::api_version_text(0x00050001u) == "05.01", "API version 05.01 as text");
+    check(sdk::api_version_text(0).empty(), "unknown API version is empty");
 
     device_info_t info;
 
@@ -299,6 +303,8 @@ void test_results()
           "result: connection lost");
     check(sdk::status_from_result(CANSUB_RESULT_INVALID_ARG) == status_t::invalid_argument,
           "result: invalid argument");
+    check(sdk::status_from_result(CANSUB_SOCKET_GLUE_RESULT_TIMEOUT) == status_t::timeout,
+          "result: glue timeout");
     check(sdk::status_from_result(-12345) == status_t::internal_error, "result: unknown code");
 }
 

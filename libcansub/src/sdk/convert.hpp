@@ -10,10 +10,12 @@
  * Header-only and free of I/O, so test_glue.cpp can check every rule here without a device. */
 
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <string>
 
 #include "cansub/cansub_ffi.h"
+#include "cansub/cansub_socket_glue.h"
 #include "cansub/frame.hpp"
 #include "cansub/status.hpp"
 
@@ -28,6 +30,7 @@ namespace cansub::sdk
  *   CANSUB_RESULT_CONNECTION_TLS       -> tls_failed
  *   CANSUB_RESULT_CONNECTION_PROTOCOL  -> protocol_error
  *   CANSUB_RESULT_CONNECTION_LOST      -> connect_failed
+ *   CANSUB_SOCKET_GLUE_RESULT_TIMEOUT  -> timeout
  *   CANSUB_RESULT_INVALID_ARG          -> invalid_argument
  *   anything else                      -> internal_error
  *
@@ -36,8 +39,8 @@ namespace cansub::sdk
  * queue_full), CANSUB_RESULT_CLOSED (disconnected) and CANSUB_RESULT_INVALID_STATE (not_open).
  *
  * The status_t values with no SDK counterpart come from libcansub itself: not_open, already_open,
- * buffer_too_small, http_error, api_version_unsupported, channel_not_stopped, timeout (the SDK has
- * no timers), no_data and unsupported. */
+ * buffer_too_small, http_error, api_version_unsupported, channel_not_stopped, no_data and
+ * unsupported. */
 inline status_t status_from_result(cansub_result code)
 {
     switch (code)
@@ -47,6 +50,7 @@ inline status_t status_from_result(cansub_result code)
         case CANSUB_RESULT_CONNECTION_TLS:      return status_t::tls_failed;
         case CANSUB_RESULT_CONNECTION_PROTOCOL: return status_t::protocol_error;
         case CANSUB_RESULT_CONNECTION_LOST:     return status_t::connect_failed;
+        case CANSUB_SOCKET_GLUE_RESULT_TIMEOUT: return status_t::timeout;
         case CANSUB_RESULT_INVALID_ARG:         return status_t::invalid_argument;
         default:                                return status_t::internal_error;
     }
@@ -62,6 +66,22 @@ constexpr const char *required_firmware = "02.05.00";
 inline bool api_supported(const std::string &version)
 {
     return cansub_api_version_check(version.data(), version.size(), nullptr) == CANSUB_RESULT_OK;
+}
+
+/* An API version as the SDK reports it (MAJOR in the upper 16 bits, MINOR in the lower), as text
+ * like "05.00". Empty for 0, which the SDK uses for "unknown". */
+inline std::string api_version_text(uint32_t version)
+{
+    if (version == 0)
+    {
+        return std::string();
+    }
+
+    char text[16];
+
+    snprintf(text, sizeof(text), "%02u.%02u", (unsigned)(version >> 16), (unsigned)(version & 0xFFFFu));
+
+    return text;
 }
 
 /* The SDK numbers error types BIT=1 .. CRC=5 (0 is NO_ERROR), while the wire encoding,

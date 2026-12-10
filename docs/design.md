@@ -6,12 +6,11 @@ How the driver and `libcansub` are put together, for contributors. For using the
 
 TLS, HTTP, the WebSocket and the CANsub frame codec come from [c-cpp-sdk-cansub](https://github.com/CSS-Electronics/c-cpp-sdk-cansub), pinned as a submodule and built unmodified.
 
-The SDK is *sans-IO*: it never touches a socket, has no threads or timers, and leaves JSON to the caller. `libcansub` supplies those:
+The SDK core is *sans-IO*: it never touches a socket and has no threads or timers. Its socket glue (`cansub::cansub_socket_glue`) adds the sockets, one I/O thread per channel, the timeouts and a few blocking helpers. `libcansub` builds on the glue:
 
-- `src/sdk/session.cpp`: two TCP connections per channel (WebSocket and REST), one I/O thread running the ready-flag loop described in the SDK header, and the timeouts the SDK leaves to the caller (connect, request, open, close).
-- Calls on an SDK context are serialized by one mutex. A thread that sends a frame also writes the resulting bytes itself, so J1939 transport-protocol pacing does not wait for the I/O thread.
-- A close first lets the device send what it has queued. After a second it calls `cansub_close_force()`, so the device drops frames nothing will ever acknowledge. Without that, the next open would find the channel busy.
-- `src/bus.cpp`: the REST sequence that opens a channel (API version, channel state, `/phy`, filters, clock).
+- `src/sdk/session.cpp`: one glue context per channel. A reader thread hands received frames to the bus, `send()` waits for queue space up to a timeout, and REST calls go through the glue's request helper.
+- The glue's `setup()` checks the API version, waits until the channel is stopped (a previous session may still be winding down) and sets `/phy`. Its `close()` first lets the device send what it has queued, then calls `cansub_close_force()` at half the timeout, so the next open does not find the channel busy.
+- `src/bus.cpp`: the rest of the channel setup (device info, clock, filters, transmit acknowledgement) and the receive queue.
 
 ## The SDK stays behind libcansub's API
 
@@ -36,9 +35,9 @@ Prefer the name: the device certificate is issued for `<device-id>-{usb,eth}.loc
 
 A CANsub advertises itself as a `_cansub._tcp` service over mDNS and DNS-SD, with TXT records giving the REST API version and the number of CAN channels.
 
-- `cansub::discover` browses on every IPv4 interface, because a USB-attached device sits on its own subnet that is never the default route.
+- `cansub::discover` uses the SDK's scan (`cansub_socket_glue_scan()`), which queries every IPv4 interface with multicast, because a USB-attached device sits on its own subnet that is never the default route.
 - The advertisement carries the device's address, so nothing depends on Windows resolving a `.local` name (often the weak point with VPN adapters).
-- The parser reads unsolicited network packets inside someone else's process, so `test_mdns` covers hostile input as well as the happy path.
+- `src/sdk/discover.cpp` sorts the result by device ID, USB before Ethernet, so a given set of devices always maps to the same DeviceIDs.
 
 This matters most for RP1210. Real RP1210 adapters are enumerated by their own driver, so vendor INIs name a *kind* of adapter, never a serial number. Discovery lets the CANsub be described the same way, so one INI works on every machine.
 
