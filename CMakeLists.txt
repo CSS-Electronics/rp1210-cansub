@@ -14,7 +14,7 @@ cmake_minimum_required(VERSION 3.27)
 # the SDK's targets pick it up too.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-project(rp1210_cansub VERSION 0.2.0 LANGUAGES C CXX)
+project(rp1210_cansub VERSION 0.3.0 LANGUAGES C CXX)
 
 if(NOT WIN32)
     message(FATAL_ERROR "The RP1210 driver is Windows only (RP1210 is a Windows API, and libcansub uses Winsock).")
